@@ -86,11 +86,14 @@ Start Docker Desktop, then start MongoDB from the repository root:
 docker compose up -d mongodb
 ```
 
+
 For a fresh database, seed the demo restaurants, menus, and role accounts once:
+
 
 ```powershell
 npm run seed
 ```
+
 
 Seeding generates passwords and writes the local-only account list to `demo-credentials.txt`. Running the seed again refreshes those demo passwords; do not rerun it if you need to preserve current demo credentials.
 
