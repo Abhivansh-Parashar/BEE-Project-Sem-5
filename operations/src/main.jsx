@@ -755,3 +755,177 @@ function PartnerApp({ user }) {
   return <div className="workspace driver-workspace"><aside><p className="side-label">NIBBLE DRIVER</p>{[["home", "⌂", "Today"], ["orders", "◷", "My deliveries"], ["earnings", "₹", "Earnings"], ["profile", "◎", "Profile"], ["support", "?", "Support"]].map(([id, icon, label]) => <button key={id} className={tab === id ? "current" : ""} onClick={() => setTab(id)}><b>{icon}</b>{label}</button>)}<div className="safety-card"><b>Stay connected</b><p>Enable browser alerts for new requests.</p><button onClick={enableNotifications}>Enable notifications</button><button className="sos" onClick={() => setMessage("If you are in immediate danger, call local emergency services first.")}>SOS guidance</button></div></aside><section className="content"><div className="page-title"><div><p className="eyebrow">DRIVER CONTROL CENTER</p><h2>{tab === "home" ? "Your shift, at a glance." : tab[0].toUpperCase() + tab.slice(1)}</h2></div><div className="shift-actions"><button className={online ? "online-toggle online" : "online-toggle"} onClick={() => shift(online ? "end" : "start")}><i />{online ? "End shift" : "Go online"}</button>{online && <button className="outline" onClick={() => shift("pause")}>Pause</button>}</div></div>{message && <div className="notice">{message}<button onClick={() => setMessage("")}>×</button></div>}{tab === "profile" && <DriverProfile profile={data.profile} onSaved={load} onMessage={setMessage} />}{tab !== "profile" && <><div className="driver-hero"><div><p className="eyebrow">OPERATIONAL STATUS</p><h3>{online ? "You’re live. Let’s move." : "You’re offline."}</h3><p className="muted">{online ? "New delivery requests will appear here. Share your location when you start moving." : "Go online when you’re ready. You won’t receive requests while offline."}</p></div><button className="primary" onClick={shareLocation}>⌖ Share live location</button></div><div className="stats"><Stat label="COMPLETED DELIVERIES" value={data.earnings?.deliveries || 0} note="Lifetime" /><Stat label="EARNINGS" value={money(data.earnings?.total)} note="Delivery fees" /><Stat label="ACCEPTANCE RATE" value={`${data.performance?.accepted ? Math.round((data.performance.delivered / data.performance.accepted) * 100) : 0}%`} note="Based on delivery history" /><Stat label="ACTIVE ORDERS" value={data.active?.length || 0} note="In progress" /></div>{tab === "home" && <div className="driver-columns"><div className="panel"><div className="panel-head"><h3>Available requests <small>{data.available?.length || 0}</small></h3><button onClick={load}>↻ Refresh</button></div>{data.available?.map((o) => <div className="request-card" key={o._id}><div><span className="priority">NEW REQUEST</span><h4>#{o.orderNumber}</h4><b>{o.restaurantId?.name}</b><p>Pickup: {o.restaurantId?.address}</p><small>Estimated payout {money(o.amountBreakup?.deliveryFee)} · Priority standard</small></div><div className="request-actions"><button className="outline" onClick={() => reject(o._id)}>Decline</button><button className="primary small" onClick={() => claim(o._id)}>Accept delivery</button></div></div>)}{!data.available?.length && <Empty text="No requests yet. Stay online for new delivery opportunities." />}</div>  <div className="panel"><div className="panel-head"><h3>Active deliveries</h3><button onClick={load}>↻</button></div>{data.active?.map((o) => <DriverOrderCard key={o._id} order={o} onAdvance={(code) => advance(o, code)} onCheckpoint={checkpoint} courier={data.location?.coords?.coordinates} />)}{!data.active?.length && <Empty text="Accept a request to see your delivery checklist." />}</div></div>  }  {tab === "orders" && <div className="panel"><div className="panel-head"><h3>Completed and past deliveries</h3><button onClick={load}>↻ Refresh</button></div>{data.history?.map((o) => <OrderRow key={o._id} order={o} />)}{!data.history?.length && <Empty text="Your completed delivery history will appear here." />}</div>}{tab === "support" && <SupportPanel onMessage={setMessage} />}{tab === "earnings" && <div className="grid-two"><div className="panel"><h3>Settlement overview</h3><div className="big-number">{money(data.earnings?.total)}</div><p className="muted">Lifetime delivery earnings. Bank settlement details are in your profile.</p></div><div className="panel"><h3>Performance</h3><p className="muted">Completed: {data.performance?.delivered || 0}<br />Accepted: {data.performance?.accepted || 0}<br />Distance tracked: {Math.round((data.performance?.distance || 0) / 1000)} km</p></div></div>}</>}</section></div>;
 
 }
+
+function AdminApp() {
+
+  const [tab, setTab] = useState("overview");
+
+  const [data, setData] = useState({ summary: {}, users: [], restaurants: [], orders: [] });
+
+  const [message, setMessage] = useState("");
+
+  const load = async () => {
+
+    try {
+
+      const { data: result } = await api.get("/admin/overview");
+
+      setData(result);
+
+    } catch (error) {
+
+      setMessage(errorText(error));
+
+    }
+
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const verifyPartner = async (partnerId, status) => {
+
+    try {
+
+      await api.patch(`/admin/partners/${partnerId}/verification`, { status });
+
+      await load();
+
+      setMessage(status === "verified" ? "Delivery partner approved." : "Delivery partner rejected.");
+
+    } catch (error) {
+
+      setMessage(errorText(error));
+
+    }
+
+  };
+
+  const summary = data.summary || {};
+
+  const pendingPartners = data.users.filter((item) => item.role === "partner" && item.partnerProfile?.verificationStatus === "pending");
+
+  return <div className="workspace admin-workspace">
+
+    <aside><p className="side-label">ADMIN WORKSPACE</p>{[["overview", "◈", "Overview"], ["accounts", "◎", "Accounts"], ["restaurants", "⌂", "Restaurants"], ["orders", "◷", "Orders"]].map(([id, icon, label]) => <button key={id} className={tab === id ? "current" : ""} onClick={() => setTab(id)}><b>{icon}</b>{label}{id === "accounts" && pendingPartners.length > 0 && <i>{pendingPartners.length}</i>}</button>)}</aside>
+
+    <section className="content">
+
+      <div className="page-title"><div><p className="eyebrow">NIBBLE ADMINISTRATION</p><h2>{tab === "overview" ? "Platform activity, at a glance." : tab[0].toUpperCase() + tab.slice(1)}</h2></div><button className="outline" onClick={load}>↻ Refresh</button></div>
+
+      {message && <div className="notice">{message}<button onClick={() => setMessage("")}>×</button></div>}
+
+      {tab === "overview" && <>
+
+        <div className="stats">
+
+          <Stat label="CUSTOMERS" value={summary.customers || 0} />
+
+          <Stat label="RESTAURANTS" value={summary.restaurants || 0} />
+
+          <Stat label="DELIVERY PARTNERS" value={summary.partners || 0} note={`${summary.pendingPartners || 0} awaiting review`} />
+
+          <Stat label="TOTAL ORDERS" value={summary.orders || 0} note={`${summary.activeOrders || 0} active`} />
+
+        </div>
+
+        <div className="panel"><div className="panel-head"><h3>Partner verification queue</h3><button onClick={() => setTab("accounts")}>View accounts →</button></div>
+
+          {pendingPartners.map((partner) => <div className="admin-data-row" key={partner._id}><div><b>{partner.name}</b><small>{partner.email}</small></div><span className="status placed">pending review</span><div className="admin-actions"><button className="primary small" onClick={() => verifyPartner(partner._id, "verified")}>Approve</button><button className="danger-button" onClick={() => verifyPartner(partner._id, "rejected")}>Reject</button></div></div>)}
+
+          {!pendingPartners.length && <Empty text="No delivery partners are waiting for review." />}
+
+        </div>
+
+      </>}
+
+      {tab === "accounts" && <div className="panel"><div className="panel-head"><h3>Accounts <small>{data.users.length} shown</small></h3></div>
+
+        {data.users.map((account) => <div className="admin-data-row" key={account._id}><div><b>{account.name}</b><small>{account.email}{account.phone ? ` · ${account.phone}` : ""}</small></div><span className="admin-role">{account.role === "restaurant" ? "Restaurant owner" : account.role}</span>{account.role === "partner" ? <><span className={`status ${account.partnerProfile?.verificationStatus === "verified" ? "delivered" : account.partnerProfile?.verificationStatus === "rejected" ? "cancelled" : "placed"}`}>{account.partnerProfile?.verificationStatus || "pending"}</span>{account.partnerProfile?.verificationStatus === "pending" && <div className="admin-actions"><button className="primary small" onClick={() => verifyPartner(account._id, "verified")}>Approve</button><button className="danger-button" onClick={() => verifyPartner(account._id, "rejected")}>Reject</button></div>}</> : <span className={`status ${account.isActive ? "delivered" : "cancelled"}`}>{account.isActive ? "active" : "disabled"}</span>}</div>)}
+
+        {!data.users.length && <Empty text="No accounts found." />}
+
+      </div>}
+
+      {tab === "restaurants" && <div className="panel"><div className="panel-head"><h3>Restaurants <small>{data.restaurants.length} shown</small></h3></div>
+
+        {data.restaurants.map((restaurant) => <div className="admin-data-row" key={restaurant._id}><div><b>{restaurant.name}</b><small>{restaurant.address} · Owner: {restaurant.ownerId?.name || "Unknown"} ({restaurant.ownerId?.email || "no email"})</small></div><span className={`status ${restaurant.isOpen ? "delivered" : "cancelled"}`}>{restaurant.isOpen ? "open" : "closed"}</span></div>)}
+
+        {!data.restaurants.length && <Empty text="No restaurants found." />}
+
+      </div>}
+
+      {tab === "orders" && <div className="panel"><div className="panel-head"><h3>Recent orders <small>{data.orders.length} shown</small></h3></div>
+
+        {data.orders.map((order) => <div className="admin-data-row" key={order._id}><div><b>#{order.orderNumber}</b><small>{order.restaurantId?.name || "Restaurant"} · Customer: {order.customerId?.name || "Unknown"} · Partner: {order.partnerId?.name || "Unassigned"}</small></div><span className={`status ${order.status}`}>{order.status.replaceAll("_", " ")}</span><small>{order.paymentMode.toUpperCase()} · {order.paymentStatus}</small><strong>{money(order.amountBreakup?.grandTotal)}</strong></div>)}
+
+        {!data.orders.length && <Empty text="Orders will appear here as customers check out." />}
+
+      </div>}
+
+    </section>
+
+  </div>;
+
+}
+
+function RequiredPhone({ onSaved }) {
+
+  const [phone, setPhone] = useState("");
+
+  const [busy, setBusy] = useState(false);
+
+  const [error, setError] = useState("");
+
+  const submit = async (event) => {
+
+    event.preventDefault();
+
+    if (busy) return;
+
+    setBusy(true);
+
+    setError("");
+
+    try {
+
+      const { data } = await api.patch("/auth/me", { phone: phone.trim() });
+
+      onSaved(data.user);
+
+    } catch (requestError) {
+
+      setError(errorText(requestError));
+
+    } finally {
+
+      setBusy(false);
+
+    }
+
+  };
+
+  return <div className="phone-required-overlay">
+
+    <section className="phone-required-dialog" role="dialog" aria-modal="true" aria-labelledby="operations-phone-title">
+
+      <p className="eyebrow">ONE QUICK STEP</p>
+
+      <h2 id="operations-phone-title">Add a phone number</h2>
+
+      <p className="muted">Keep your restaurant or delivery account reachable for order coordination.</p>
+
+      <form onSubmit={submit}>
+
+        <input type="tel" inputMode="tel" required minLength="10" maxLength="20" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="Phone number" autoComplete="tel" />
+
+        {error && <div className="error" role="alert">{error}</div>}
+
+        <button className="primary" disabled={busy}>{busy ? "Saving..." : "Save phone number"}</button>
+
+      </form>
+
+    </section>
+
+  </div>;
+
+}
