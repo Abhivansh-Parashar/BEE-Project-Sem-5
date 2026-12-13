@@ -929,3 +929,47 @@ function RequiredPhone({ onSaved }) {
   </div>;
 
 }
+
+function App() {
+
+  const [user, setUser] = useState(null);
+
+  const [checking, setChecking] = useState(true);
+
+  useEffect(() => {
+
+    api.get("/auth/me")
+
+      .then(({ data }) => {
+
+        if (["restaurant", "partner", "admin"].includes(data.user.role)) setUser(data.user);
+
+        else api.post("/auth/logout").catch(() => {});
+
+      })
+
+      .catch(() => {})
+
+      .finally(() => setChecking(false));
+
+  }, []);
+
+  const logout = async () => { await api.post("/auth/logout"); setUser(null); };
+
+  if (checking) return <div className="loading">Loading operations control room…</div>;
+
+  if (!user) return <Auth onUser={setUser} />;
+
+  return <>
+
+    <Shell user={user} onLogout={logout}>{user.role === "restaurant" ? <OwnerApp user={user} onUser={setUser} /> : user.role === "admin" ? <AdminApp /> : <PartnerApp user={user} />}</Shell>
+
+    {user.role !== "admin" && !user.phone?.trim() && <RequiredPhone onSaved={setUser} />}
+
+  </>;
+
+}
+
+createRoot(document.getElementById("root")).render(<App />);
+
+createRoot(document.getElementById("root")).render(<App />);
