@@ -582,3 +582,176 @@ function OwnerOrderRow({ order, onStatusChange }) {
   return <div className="order-row"><div className="order-id"><b>#{order.orderNumber}</b><small>{new Date(order.createdAt).toLocaleString()} · {order.items?.length || 0} items</small></div><div><span className={`status ${order.status}`}>{order.status.replaceAll("_", " ")}</span><small>{order.address?.line1 || "Customer delivery"}</small>{order.customerId?.phone && <a className="customer-phone" href={`tel:${order.customerId.phone}`}>Call customer · {order.customerId.phone}</a>}</div><strong>{money(order.amountBreakup?.grandTotal)}</strong>{allowed.length > 0 && <select className="status-select" aria-label={`Change status for order ${order.orderNumber}`} value="" onChange={(event) => event.target.value && onStatusChange(order._id, event.target.value)}><option value="">Change status</option>{ownerStatusOptions.map((status) => <option value={status} key={status} disabled={!allowed.includes(status)}>{status.replaceAll("_", " ")}</option>)}</select>}</div>;
 
 }
+
+
+function DriverOrderCard({ order, onAdvance, onCheckpoint, courier }) {
+
+  const [open, setOpen] = useState(false);
+
+  const [note, setNote] = useState("");
+
+  const [deliveryCode, setDeliveryCode] = useState("");
+
+  const next = riderStatuses[order.status];
+
+  const pickup = order.restaurantId?.location?.coordinates;
+
+  const drop = order.address?.coords?.coordinates;
+
+  const routeUrl = pickup && drop ? `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${pickup[1]}%2C${pickup[0]}%3B${drop[1]}%2C${drop[0]}` : null;
+
+  return <div className="driver-order-card"><div className="driver-delivery-layout"><div><DeliveryMap order={order} courier={courier} /></div><div className="driver-delivery-details"><span className={`status ${order.status}`}>{order.status.replaceAll("_", " ")}</span><h4>#{order.orderNumber}</h4><h3>{order.customerId?.name || "Customer"}</h3><p>{order.address?.line1}, {order.address?.city}</p>{order.customerId?.phone && <a href={`tel:${order.customerId.phone}`}>Call customer · {order.customerId.phone}</a>}<p className="muted">{order.items?.length || 0} items · {money(order.amountBreakup?.deliveryFee)} delivery fee</p>{next === "delivered" && <label className="delivery-code-input">Customer code<input inputMode="numeric" maxLength="4" value={deliveryCode} onChange={(e) => setDeliveryCode(e.target.value.replace(/\D/g, "").slice(0, 4))} placeholder="4-digit code" /></label>}<div className="driver-order-actions">{next && <button className="primary small" disabled={next === "delivered" && deliveryCode.length !== 4} onClick={() => onAdvance(deliveryCode)}>{next === "delivered" ? "Verify & mark delivered" : `Mark ${next.replaceAll("_", " ")}`}</button>}<button className="outline" onClick={() => setOpen(!open)}>{open ? "Hide checklist" : "Pickup checklist"}</button></div></div></div>{open && <div className="checkpoint-box"><button onClick={() => onCheckpoint(order._id, "arrived_pickup", note)}>Arrived at restaurant</button><button onClick={() => onCheckpoint(order._id, "picked_up", note)}>Confirm pickup</button><button onClick={() => onCheckpoint(order._id, "arrived_customer", note)}>Arrived at customer</button><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a delay or delivery note" /><button className="danger-button" onClick={() => onCheckpoint(order._id, "failed_delivery", note)}>Report failed delivery</button></div>}</div>;
+
+}
+
+function SupportPanel({ onMessage }) {
+
+  const [form, setForm] = useState({ category: "order", message: "" });
+
+  const submit = async (event) => { event.preventDefault(); try { await api.post("/support", form); setForm({ category: "order", message: "" }); onMessage("Support ticket submitted."); } catch (e) { onMessage(errorText(e)); } };
+
+  return <form className="panel support-panel" onSubmit={submit}><p className="eyebrow">HELP CENTER</p><h3>How can we help?</h3><p className="muted">Report order, payment, safety, or account issues to operations.</p><select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}><option value="order">Order or delivery</option><option value="payment">Payment</option><option value="safety">Safety</option><option value="account">Account</option><option value="other">Other</option></select><textarea required minLength="5" value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} placeholder="Describe what happened..." /><button className="primary small">Submit ticket</button></form>;
+
+}
+
+function DriverProfile({ profile, onSaved, onMessage }) {
+
+  const [form, setForm] = useState(profile || {});
+
+  useEffect(() => setForm(profile || {}), [profile]);
+
+  const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+
+  const file = (key) => (event) => {
+
+    const selected = event.target.files?.[0];
+
+    if (!selected || selected.size > 1000000) return onMessage("Files must be smaller than 1 MB.");
+
+    const reader = new FileReader(); reader.onload = () => set(key.replace("partnerProfile.", ""), reader.result); reader.readAsDataURL(selected);
+
+  };
+
+  const save = async (event) => { event.preventDefault(); try { await api.patch("/partners/profile", { partnerProfile: form }); await onSaved(); onMessage("Profile saved."); } catch (e) { onMessage(errorText(e)); } };
+
+  return <form className="panel driver-form" onSubmit={save}><div className="panel-head"><div><p className="eyebrow">DRIVER PROFILE</p><h3>Profile & emergency contact</h3></div><button className="primary small">Save profile</button></div><div className="driver-profile-grid"><label>UPI ID<input value={form.upiId || ""} onChange={(e) => set("upiId", e.target.value)} placeholder="name@upi" /></label><label>Emergency contact<input value={form.emergencyContactName || ""} onChange={(e) => set("emergencyContactName", e.target.value)} /></label><label>Emergency phone<input value={form.emergencyContactPhone || ""} onChange={(e) => set("emergencyContactPhone", e.target.value)} /></label></div><div className="document-grid">{[["photo", "Profile photo", "image/*"], ["identityDocument", "Identity document", "image/*,.pdf"]].map(([key, label, accept]) => <label className="document-upload" key={key}>{label}<input type="file" accept={accept} onChange={file(`partnerProfile.${key}`)} /><span>{form[key] ? "Uploaded" : "Choose file"}</span></label>)}</div><div className="verification-note">Verification status: <b>{profile?.verificationStatus || "pending"}</b>. Documents are optional in free mode and can be reviewed manually later.</div></form>;
+
+}
+
+function PartnerApp({ user }) {
+
+  const [tab, setTab] = useState("home");
+
+  const [data, setData] = useState({ active: [], available: [], history: [], earnings: {}, performance: {}, profile: {}, location: null });
+
+  const [message, setMessage] = useState("");
+
+  const loadRequest = useRef(0);
+
+  const load = async () => { const requestId = ++loadRequest.current; try { const { data: result } = await api.get("/partners/work"); if (requestId !== loadRequest.current) return; setData(result); result.notifications?.filter((item) => !item.readAt).slice(0, 3).forEach((item) => { if ("Notification" in window && window.Notification.permission === "granted") new window.Notification(item.title, { body: item.message }); }); } catch (e) { if (requestId === loadRequest.current) setMessage(errorText(e)); } };
+
+  useEffect(() => { load(); }, []);
+
+  useEffect(() => {
+
+    const socket = io(socketUrl, {
+
+      withCredentials: true,
+
+      auth: { appRole: "operations" }
+
+    });
+
+    socket.on("connect", () => {
+
+      if (user?._id) socket.emit("partner:join", user._id);
+
+    });
+
+    socket.on("order:available", () => {
+
+      load();
+
+      setMessage("New delivery request available!");
+
+    });
+
+    socket.on("order:assigned", () => {
+
+      load();
+
+      setMessage("Delivery assigned to you!");
+
+    });
+
+    socket.on("order:status", () => load());
+
+    return () => socket.disconnect();
+
+  }, [user?._id]);
+
+  const shift = async (action) => { try { await api.post("/partners/shift", { action }); await load(); setMessage(action === "end" ? "Shift ended safely." : `You are now ${action === "pause" ? "paused" : "online"}.`); } catch (e) { setMessage(errorText(e)); } };
+
+  const claim = async (id) => { try { await api.post(`/partners/orders/${id}/claim`); await load(); setMessage("Delivery accepted."); } catch (e) { setMessage(errorText(e)); } };
+
+  const reject = async (id) => { try { await api.post(`/partners/orders/${id}/reject`); await load(); setMessage("Request declined."); } catch (e) { setMessage(errorText(e)); } };
+
+  const advance = async (order, deliveryCode) => {
+
+    const status = riderStatuses[order.status];
+
+    if (status === "delivered" && !deliveryCode) return;
+
+    try {
+
+      await api.patch(`/orders/${order._id}/status`, { status, ...(deliveryCode ? { deliveryCode } : {}) });
+
+      setData((current) => ({
+
+        ...current,
+
+        active: current.active.map((item) => item._id === order._id ? { ...item, status } : item)
+
+          .filter((item) => status !== "delivered" || item._id !== order._id),
+
+        history: status === "delivered"
+
+          ? [{ ...order, status }, ...current.history.filter((item) => item._id !== order._id)]
+
+          : current.history
+
+      }));
+
+      await load();
+
+      setMessage(status === "delivered" ? "Delivery verified and completed." : "Order status updated.");
+
+    } catch (e) { setMessage(errorText(e)); }
+
+  };
+
+  const checkpoint = async (id, checkpointName, note) => { try { await api.patch(`/partners/orders/${id}/checkpoint`, { checkpoint: checkpointName, note }); await load(); setMessage("Delivery checkpoint saved."); } catch (e) { setMessage(errorText(e)); } };
+
+  const enableNotifications = async () => { if ("Notification" in window) await window.Notification.requestPermission(); setMessage("Notification permission updated."); };
+
+  const shareLocation = () => navigator.geolocation?.getCurrentPosition(async ({ coords }) => { try { await api.post("/partners/location", { lat: coords.latitude, lng: coords.longitude, isAvailable: true }); await load(); setMessage("Live location updated."); } catch (e) { setMessage(errorText(e)); } }, () => setMessage("Location permission is needed for live delivery updates."));
+
+  const online = data.profile?.status === "online";
+
+  useEffect(() => {
+
+    if (!online || !navigator.geolocation) return undefined;
+
+    const watch = navigator.geolocation.watchPosition(async ({ coords }) => {
+
+      try { await api.post("/partners/location", { lat: coords.latitude, lng: coords.longitude, isAvailable: true }); } catch { /* queue refresh reports auth/API errors */ }
+
+    }, () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
+
+    return () => navigator.geolocation.clearWatch(watch);
+
+  }, [online]);
+
+  return <div className="workspace driver-workspace"><aside><p className="side-label">NIBBLE DRIVER</p>{[["home", "⌂", "Today"], ["orders", "◷", "My deliveries"], ["earnings", "₹", "Earnings"], ["profile", "◎", "Profile"], ["support", "?", "Support"]].map(([id, icon, label]) => <button key={id} className={tab === id ? "current" : ""} onClick={() => setTab(id)}><b>{icon}</b>{label}</button>)}<div className="safety-card"><b>Stay connected</b><p>Enable browser alerts for new requests.</p><button onClick={enableNotifications}>Enable notifications</button><button className="sos" onClick={() => setMessage("If you are in immediate danger, call local emergency services first.")}>SOS guidance</button></div></aside><section className="content"><div className="page-title"><div><p className="eyebrow">DRIVER CONTROL CENTER</p><h2>{tab === "home" ? "Your shift, at a glance." : tab[0].toUpperCase() + tab.slice(1)}</h2></div><div className="shift-actions"><button className={online ? "online-toggle online" : "online-toggle"} onClick={() => shift(online ? "end" : "start")}><i />{online ? "End shift" : "Go online"}</button>{online && <button className="outline" onClick={() => shift("pause")}>Pause</button>}</div></div>{message && <div className="notice">{message}<button onClick={() => setMessage("")}>×</button></div>}{tab === "profile" && <DriverProfile profile={data.profile} onSaved={load} onMessage={setMessage} />}{tab !== "profile" && <><div className="driver-hero"><div><p className="eyebrow">OPERATIONAL STATUS</p><h3>{online ? "You’re live. Let’s move." : "You’re offline."}</h3><p className="muted">{online ? "New delivery requests will appear here. Share your location when you start moving." : "Go online when you’re ready. You won’t receive requests while offline."}</p></div><button className="primary" onClick={shareLocation}>⌖ Share live location</button></div><div className="stats"><Stat label="COMPLETED DELIVERIES" value={data.earnings?.deliveries || 0} note="Lifetime" /><Stat label="EARNINGS" value={money(data.earnings?.total)} note="Delivery fees" /><Stat label="ACCEPTANCE RATE" value={`${data.performance?.accepted ? Math.round((data.performance.delivered / data.performance.accepted) * 100) : 0}%`} note="Based on delivery history" /><Stat label="ACTIVE ORDERS" value={data.active?.length || 0} note="In progress" /></div>{tab === "home" && <div className="driver-columns"><div className="panel"><div className="panel-head"><h3>Available requests <small>{data.available?.length || 0}</small></h3><button onClick={load}>↻ Refresh</button></div>{data.available?.map((o) => <div className="request-card" key={o._id}><div><span className="priority">NEW REQUEST</span><h4>#{o.orderNumber}</h4><b>{o.restaurantId?.name}</b><p>Pickup: {o.restaurantId?.address}</p><small>Estimated payout {money(o.amountBreakup?.deliveryFee)} · Priority standard</small></div><div className="request-actions"><button className="outline" onClick={() => reject(o._id)}>Decline</button><button className="primary small" onClick={() => claim(o._id)}>Accept delivery</button></div></div>)}{!data.available?.length && <Empty text="No requests yet. Stay online for new delivery opportunities." />}</div>  <div className="panel"><div className="panel-head"><h3>Active deliveries</h3><button onClick={load}>↻</button></div>{data.active?.map((o) => <DriverOrderCard key={o._id} order={o} onAdvance={(code) => advance(o, code)} onCheckpoint={checkpoint} courier={data.location?.coords?.coordinates} />)}{!data.active?.length && <Empty text="Accept a request to see your delivery checklist." />}</div></div>  }  {tab === "orders" && <div className="panel"><div className="panel-head"><h3>Completed and past deliveries</h3><button onClick={load}>↻ Refresh</button></div>{data.history?.map((o) => <OrderRow key={o._id} order={o} />)}{!data.history?.length && <Empty text="Your completed delivery history will appear here." />}</div>}{tab === "support" && <SupportPanel onMessage={setMessage} />}{tab === "earnings" && <div className="grid-two"><div className="panel"><h3>Settlement overview</h3><div className="big-number">{money(data.earnings?.total)}</div><p className="muted">Lifetime delivery earnings. Bank settlement details are in your profile.</p></div><div className="panel"><h3>Performance</h3><p className="muted">Completed: {data.performance?.delivered || 0}<br />Accepted: {data.performance?.accepted || 0}<br />Distance tracked: {Math.round((data.performance?.distance || 0) / 1000)} km</p></div></div>}</>}</section></div>;
+
+}
